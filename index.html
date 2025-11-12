@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Assignment Dashboard</title>
+<style>
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "San Francisco", Helvetica, Arial, sans-serif;
+  background-color: #f2f2f7;
+  margin: 0;
+  padding: 20px;
+}
+header {
+  width: 100%;
+  background-color: #fff;
+  padding: 20px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  text-align: center;
+  font-size: 24px;
+  font-weight: 600;
+  color: #000;
+}
+.container {
+  display: flex;
+  max-width: 1000px;
+  margin: 20px auto;
+  gap: 20px;
+  padding: 0 10px;
+}
+.left-panel {
+  width: 200px;
+  background-color: #fff;
+  border-radius: 15px;
+  padding: 15px;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+  height: fit-content;
+  position: sticky;
+  top: 20px;
+}
+.left-panel h3 {
+  margin-top: 0;
+  margin-bottom: 10px;
+  font-size: 18px;
+  text-align: center;
+}
+.controls label {
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+.controls label input { margin-right: 8px; }
+.right-panel {
+  flex-grow: 1;
+}
+input[type=text] {
+  width: 100%;
+  padding: 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  border: 1px solid #ccc;
+  font-size: 16px;
+}
+button {
+  background-color: #007aff;
+  color: #fff;
+  border: none;
+  padding: 12px 20px;
+  border-radius: 10px;
+  font-size: 16px;
+  cursor: pointer;
+  margin-bottom: 20px;
+  width: 100%;
+}
+button:hover { background-color: #0051a8; }
+#loading { font-size: 16px; color: #007aff; margin-bottom: 20px; display: none; text-align: center; }
+
+.assignment-card {
+  padding: 15px 20px;
+  border-radius: 15px;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+  margin-bottom: 15px;
+  transition: transform 0.2s;
+  display: flex;
+  flex-direction: column;
+  color: #fff;
+  cursor: pointer;
+  overflow: hidden;
+}
+.assignment-card:hover { transform: translateY(-3px); }
+
+.title { font-weight: 600; font-size: 18px; margin-bottom: 5px; }
+.due { font-size: 14px; opacity: 0.9; }
+
+.description {
+  font-size: 14px;
+  color: #f0f0f0;
+  border-top: 1px solid rgba(255,255,255,0.3);
+  padding-top: 8px;
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.3s ease, padding 0.3s ease;
+}
+
+.description.open {
+  max-height: 500px;
+  padding-top: 8px;
+}
+</style>
+</head>
+<body>
+
+<header>Assignment Dashboard</header>
+
+<div class="container">
+  <div class="left-panel">
+    <h3>Classes</h3>
+    <div class="controls" id="classToggles"></div>
+  </div>
+
+  <div class="right-panel">
+    <input type="text" id="feedUrl" placeholder="Paste your .ics feed URL here">
+    <button id="loadBtn">Load Assignments</button>
+    <div id="loading">Loading assignments...</div>
+    <div id="assignments"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ical.js/1.4.0/ical.min.js"></script>
+<script>
+const loadBtn = document.getElementById('loadBtn');
+const assignmentsDiv = document.getElementById('assignments');
+const loadingText = document.getElementById('loading');
+const classTogglesDiv = document.getElementById('classToggles');
+
+let allAssignments = [];
+let classToggles = {};
+let courseColors = {};
+let feedUrlGlobal = "";
+
+function getColorForCourse(course) {
+  if (!courseColors[course]) {
+    const colors = ["#007aff","#34c759","#ff9500","#ff3b30","#5856d6","#5ac8fa"];
+    courseColors[course] = colors[Object.keys(courseColors).length % colors.length];
+  }
+  return courseColors[course];
+}
+
+function renderAssignments() {
+  assignmentsDiv.innerHTML = '';
+
+  const today = new Date();
+  today.setHours(0,0,0,0);
+
+  const sorted = allAssignments
+    .filter(a => classToggles[a.course] && a.due >= today)
+    .sort((a, b) => a.due - b.due);
+
+  sorted.forEach(a => {
+    const card = document.createElement('div');
+    card.className = 'assignment-card';
+    card.style.backgroundColor = getColorForCourse(a.course);
+
+    const descDiv = document.createElement('div');
+    descDiv.className = 'description';
+    descDiv.textContent = a.description || 'No description';
+
+    card.innerHTML = `<div class="title">${a.title}</div>
+                      <div class="due">Due: ${a.due.toLocaleDateString()}</div>`;
+    card.appendChild(descDiv);
+
+    card.addEventListener('click', () => {
+      descDiv.classList.toggle('open');
+    });
+
+    assignmentsDiv.appendChild(card);
+  });
+}
+
+function createClassToggles(classes) {
+  classTogglesDiv.innerHTML = '';
+  classToggles = {};
+  classes.forEach(course => {
+    classToggles[course] = true;
+    const label = document.createElement('label');
+    label.innerHTML = `<input type="checkbox" checked> ${course}`;
+    label.querySelector('input').addEventListener('change', e => {
+      classToggles[course] = e.target.checked;
+      renderAssignments();
+    });
+    classTogglesDiv.appendChild(label);
+  });
+}
+
+function parseSummary(summary) {
+  const match = summary.match(/\[(.*?)\]/);
+  const course = match ? match[1] : "No Class";
+  const title = summary.replace(/\[.*?\]/, '').trim();
+  return { course, title };
+}
+
+async function loadAssignments() {
+  if (!feedUrlGlobal) return;
+  assignmentsDiv.innerHTML = '';
+  classTogglesDiv.innerHTML = '';
+  loadingText.style.display = 'block';
+
+  try {
+    const res = await fetch(`http://localhost:3000/fetch-ics?url=${encodeURIComponent(feedUrlGlobal)}`);
+    const data = await res.text();
+
+    const jcalData = ICAL.parse(data);
+    const comp = new ICAL.Component(jcalData);
+    const events = comp.getAllSubcomponents('vevent');
+
+    allAssignments = events.map(ev => {
+      const vevent = new ICAL.Event(ev);
+      const { course, title } = parseSummary(vevent.summary || "");
+      const dueDate = vevent.startDate.toJSDate();
+      const description = vevent.description || '';
+      return { course, title, due: dueDate, description };
+    });
+
+    const classes = [...new Set(allAssignments.map(a => a.course))];
+    createClassToggles(classes);
+
+    renderAssignments();
+  } catch (err) {
+    console.error(err);
+    alert('Failed to load assignments. Check the URL.');
+  } finally {
+    loadingText.style.display = 'none';
+  }
+}
+
+loadBtn.addEventListener('click', () => {
+  const feedUrl = document.getElementById('feedUrl').value;
+  if (!feedUrl) return alert('Please enter your .ics feed URL');
+  feedUrlGlobal = feedUrl;
+  loadAssignments();
+});
+
+// Auto-refresh daily at midnight
+function scheduleDailyRefresh() {
+  const now = new Date();
+  const nextMidnight = new Date(now);
+  nextMidnight.setHours(24,0,0,0); // next day midnight
+  const timeout = nextMidnight - now;
+  setTimeout(() => {
+    loadAssignments();
+    scheduleDailyRefresh(); // schedule again for next day
+  }, timeout);
+}
+
+scheduleDailyRefresh();
+</script>
+
+</body>
+</html>
